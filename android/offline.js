@@ -66,6 +66,12 @@
       return value;
     }
     for (const [key, [min, max]] of Object.entries(ranges[record.type])) copyNumber(key, min, max);
+    if (record.type === 'settings') {
+      for (const key of ['calories', ...metrics.slice(1), 'water']) {
+        const maxKey = key + 'Max';
+        if (source[maxKey] !== undefined) copyNumber(maxKey, payload[key], 100000);
+      }
+    }
     if (named.has(record.type)) payload.name = name(source.name);
     if (record.type === 'food') {
       if (source.meal !== undefined && typeof source.meal !== 'string') invalid();

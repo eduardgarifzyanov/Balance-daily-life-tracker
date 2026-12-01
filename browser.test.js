@@ -48,7 +48,7 @@ test('daily diary on phone and desktop',async t=>{
      await click('#signalTest');await page.locator('#reminderAlert').getByText('Проверка напоминания').waitFor();await click('#reminderAlert button');
      await tab('Прогресс');await entry('weight',{kg:'70.5',waist:'80'},'70.5 кг');
      assert.equal(await page.locator('.chart b').first().innerText(),'70.5');
-     assert.equal(await page.locator('.trend').count(),5);
+     assert.equal(await page.locator('.trend').count(),8);
      await tab('Настройки');await fill('water','2400');await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/records')&&r.status()===201),click('#goals button')]);
      const downloaded=page.waitForEvent('download');await click('#export');
      const file=await (await downloaded).path();

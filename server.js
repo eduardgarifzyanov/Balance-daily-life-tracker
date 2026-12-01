@@ -15,6 +15,7 @@ const recordRanges = {
   habit: {}, recipe: {grams: [1, 10000]},
   settings: Object.fromEntries(['calories', 'water', 'steps', 'protein', 'fat', 'carbs'].map(key => [key, [1, 100000]]))
 };
+const dailyLimitKeys = ['calories', 'protein', 'fat', 'carbs', 'water'];
 const namedRecords = new Set(['food', 'activity', 'habit', 'recipe']);
 const staticFiles = new Map([['/', 'index.html'], ...['app.js', 'style.css', 'manifest.json', 'sw.js',
   'icon.svg', 'icon-192.png', 'icon-512.png'].map(file => ['/' + file, file])]);
@@ -89,6 +90,11 @@ async function handler(req,res){
  if(body.type==='recipe' && (!Array.isArray(p.ingredients)||!p.ingredients.length||p.ingredients.length>100||p.ingredients.some(i=>!i||typeof i.name!=='string'||!i.name.trim()||!Number.isFinite(i.grams)||i.grams<=0||['kcal','protein','fat','carbs'].some(k=>!Number.isFinite(i[k])||i[k]<0))))return send(res,400,{error:'Проверьте ингредиенты'});
  const invalidNumber = Object.entries(recordRanges[body.type]).some(([key, [min, max]]) =>
    !Number.isFinite(p[key]) || p[key] < min || p[key] > max);
+ const invalidLimit = body.type === 'settings' && dailyLimitKeys.some(key => {
+   const max = p[key + 'Max'];
+   return max !== undefined && (!Number.isFinite(max) || max < p[key] || max > 100000);
+ });
+ if (invalidLimit) return send(res,400,{error:'Максимум должен быть не меньше минимума и не больше 100 000'});
  const invalidName = namedRecords.has(body.type) &&
    (typeof p.name !== 'string' || !p.name.trim() || p.name.length > 100);
  const invalidMeasurement = body.type === 'weight' && ['waist', 'hips'].some(key =>

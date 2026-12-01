@@ -1,4 +1,4 @@
-const CACHE = 'balance-v6';
+const CACHE = 'balance-v7';
 const ASSETS = ['/', '/style.css', '/app.js', '/manifest.json', '/icon.svg', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', event => {

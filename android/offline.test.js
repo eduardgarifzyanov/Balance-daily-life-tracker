@@ -133,6 +133,28 @@ test('Android diary stores, edits, imports and exports records without an API se
     window.balanceOpenNotification();
   });
   await page.getByRole('heading', {name:'Питание', exact:true}).waitFor();
+  await tab('Настройки');
+  const goals={date:'2020-01-03',type:'settings',payload:{calories:2000,protein:100,fat:70,carbs:240,water:200,waterMax:300,steps:8000}};
+  await load([{...goals,payload:{...goals.payload,waterMax:199}}], 'В копии есть запись с неверным форматом');
+  await load([goals, ...[150, 200, 300, 450].map((ml, index) => ({
+    date:'2020-01-0' + (index + 1), type:'water', payload:{ml}
+  }))], 'Импортировано записей: 5');
+  await page.locator('#export').click();
+  assert.equal((await page.evaluate(() => window.exported)).records.find(row => row.type === 'settings').payload.waterMax, 300);
+  await tab('Прогресс');
+  await page.locator('#date').fill('2020-01-05');
+  const water = page.locator('.trendgrid section').filter({has:page.getByRole('heading', {name:'Вода · мл'})});
+  await water.getByRole('img', {name:/150 мл · Ниже нормы/}).waitFor();
+  assert.equal(await water.locator('.limit-within').count(), 2);
+  await water.getByRole('img', {name:/450 мл · Выше нормы/}).waitFor();
+  await water.getByRole('img', {name:/2020-01-05 · Нет записей/}).waitFor();
+  assert.equal(await water.locator('.limit-above').count(), 1);
+  await tab('Настройки');
+  await page.locator('[name=waterMax]').fill('');
+  await page.locator('#goals button').click();
+  await page.getByText('Запись сохранена', {exact:true}).waitFor();
+  await tab('Прогресс');
+  await water.getByRole('img', {name:/450 мл · В норме/}).waitFor();
   assert.deepEqual(requests, []);
 });
 

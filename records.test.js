@@ -75,3 +75,17 @@ test('invalid JSON body shape returns 400', async () => {
   }
 });
 
+test('daily limits accept a missing maximum and reject a maximum below the minimum',async()=>{
+ const entry={date:'2024-02-29',type:'settings',payload:{...examples.settings}};
+ assert.equal((await post('/api/records',entry)).status,201);
+ entry.payload.waterMax=entry.payload.water;
+ const response=await post('/api/records',entry);
+ assert.equal(response.status,201);
+ const {id}=await response.json();
+ const saved=await (await fetch(base+'/api/records',{headers:{Cookie:cookie}})).json();
+ assert.equal(saved.find(row=>row.id===id).payload.waterMax,2000);
+ for(const limit of [1999,100001,'2500',null]){
+   entry.payload.waterMax=limit;
+   assert.equal((await post('/api/records',entry)).status,400);
+ }
+});

@@ -168,6 +168,15 @@ progress::-moz-progress-bar { background: var(--meter); border-radius: 1rem; }
 .trend { gap: .125rem; }
 .trend > div { flex: 1; min-width: 0; }
 .trend .bar { max-width: 1.75rem; margin-inline: auto; }
+.trend-legend { display: flex; flex-wrap: wrap; gap: .35rem 1rem; margin: .55rem 0; font-size: .82rem; }
+.limit-below { --limit-color: #9a5700; }
+.limit-within { --limit-color: #2f7048; }
+.limit-above { --limit-color: #a23a46; }
+.trend-legend span, .trend-day small span { color: var(--limit-color); font-weight: 700; }
+.trend-day .bar { background: var(--limit-color, #648866); }
+.limit-inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; min-width: 0; }
+.limit-inputs legend { font-weight: 650; }
+@media (max-width: 36rem) { .limit-inputs { grid-column: 1 / -1; } }
 .trend b { font-size: .75rem; overflow-wrap: anywhere; }
 
 form { display: grid; gap: .875rem; }

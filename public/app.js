@@ -39,6 +39,19 @@ function toast(message) {
     status.textContent = '';
   }, 3500);
 }
+const dailyLimits = [
+  ['Энергия', 'food', 'kcal', 'ккал', 'calories'],
+  ['Белки', 'food', 'protein', 'г', 'protein'],
+  ['Жиры', 'food', 'fat', 'г', 'fat'],
+  ['Углеводы', 'food', 'carbs', 'г', 'carbs'],
+  ['Вода', 'water', 'ml', 'мл', 'water']
+];
+const limitStates = {
+  below: {mark: '↓', label: 'Ниже нормы'},
+  within: {mark: '✓', label: 'В норме'},
+  above: {mark: '↑', label: 'Выше нормы'}
+};
+
 const defaultGoals = {calories: 2000, water: 2000, steps: 8000, protein: 100, fat: 70, carbs: 240};
 const day = type => records.filter(row => row.date === date && row.type === type);
 const sum = (type, key) => total(day(type), key);
@@ -49,7 +62,7 @@ const settings = () => {
   return {...defaultGoals, ...latest?.payload};
 };
 const fmt = value => Math.round(value * 10) / 10;
-const displayNumber = new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 1});
+const displayNumber = new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 2});
 const dayPlural = new Intl.PluralRules('ru-RU');
 const dateLabel = new Intl.DateTimeFormat('ru-RU', {day: 'numeric', month: 'long', weekday: 'long'});
 
@@ -127,12 +140,17 @@ async function restoreSession(account) {
   }
 }
 
-function metric(label, value, unit, goal, color = 'green') {
+function goalRange(min, max) {
+  return max === undefined ? 'от ' + displayNumber.format(min)
+    : displayNumber.format(min) + '–' + displayNumber.format(max);
+}
+
+function metric(label, value, unit, goal, color = 'green', maximum) {
   return `<article class="card metric ${color}">
     <h3>${label}</h3>
     <div class="metric-value"><strong>${displayNumber.format(value)}</strong> <small>${unit}</small></div>
     <progress max="${goal}" value="${value}" aria-label="${label}, прогресс к цели"></progress>
-    <small>Цель ${displayNumber.format(goal)} ${unit}</small>
+    <small>${maximum === undefined ? 'Цель ' + displayNumber.format(goal) : 'Норма ' + goalRange(goal, maximum)} ${unit}</small>
   </article>`;
 }
 
@@ -209,25 +227,47 @@ function previousDay(end, offset) {
 function weekEnding(end) {
   return Array.from({length:7}, (_, index) => previousDay(end,6-index));
 }
-function weeklyCharts() {
+function weeklyCharts(goals) {
   const days = weekEnding(date);
   const metrics = [
-    ['Питание','food','kcal','ккал'], ['Вода','water','ml','мл'],
-    ['Шаги','activity','steps','шагов'], ['Тренировки','activity','minutes','мин'],
-    ['Сон','sleep','hours','ч']
+    ...dailyLimits,
+    ['Шаги', 'activity', 'steps', 'шагов'], ['Тренировки', 'activity', 'minutes', 'мин'],
+    ['Сон', 'sleep', 'hours', 'ч']
   ];
-  return '<h2>Динамика за 7 дней</h2><div class="trendgrid">' + metrics.map(([title,type,key,unit]) => {
+  const legend = Object.entries(limitStates).map(([state, item]) =>
+    `<span class="limit-${state}">${item.mark} ${item.label}</span>`
+  ).join('');
+  const charts = metrics.map(([title, type, key, unit, goalKey]) => {
     const values = days.map(day => {
-      const entries = records.filter(row => row.date===day && row.type===type);
-      return entries.length ? fmt(total(entries, key)) : null;
+      const entries = records.filter(row => row.date === day && row.type === type);
+      return entries.length ? total(entries, key) : null;
     });
-    const peak = Math.max(1,...values);
-    const bars = days.map((day,index)=>{
-      const value=values[index];
-      return '<div title="'+day+' · '+(value===null?'Нет записей':value+' '+unit)+'"><b>'+(value??'—')+'</b><div class="bar" style="height:'+((value||0)/peak*75)+'px"></div><small>'+day.slice(8)+'.'+day.slice(5,7)+'</small></div>';
+    const minimum = goals[goalKey];
+    const maximum = goals[goalKey + 'Max'];
+    const peak = Math.max(1, ...values);
+    const bars = days.map((day, index) => {
+      const value = values[index];
+      const shown = value === null ? '—' : displayNumber.format(value);
+      let state = '';
+      if (goalKey && value !== null) {
+        const tolerance = Number.EPSILON * 16 * Math.max(value, minimum, maximum ?? 0);
+        state = value < minimum - tolerance ? 'below'
+          : value > (maximum ?? Infinity) + tolerance ? 'above' : 'within';
+      }
+      const status = limitStates[state];
+      const description = day + ' · ' + (value === null ? 'Нет записей' : shown + ' ' + unit)
+        + (status ? ' · ' + status.label : '');
+      const height = value === null ? 0 : Math.max(3, value / peak * 75);
+      return `<div class="trend-day ${state && 'limit-' + state}" title="${description}" role="img" aria-label="${description}">
+        <b>${shown}</b><div class="bar" style="height:${height}px"></div>
+        <small>${day.slice(8)}.${day.slice(5,7)}${status ? ` <span aria-hidden="true">${status.mark}</span>` : ''}</small>
+      </div>`;
     }).join('');
-    return panel(title+' · '+unit,'<div class="chart trend">'+bars+'</div>', '', 'h3');
-  }).join('')+'</div><small>Прочерк означает, что за день нет записей.</small>';
+    const range = goalKey ? `<small>Текущая норма: ${goalRange(minimum, maximum)} ${unit}</small>` : '';
+    return panel(title + ' · ' + unit, range + `<div class="chart trend">${bars}</div>`, '', 'h3');
+  }).join('');
+  return `<h2>Динамика за 7 дней</h2><p class="trend-legend">${legend}</p>
+    <div class="trendgrid">${charts}</div><small>— Нет записей за день. Цвета рассчитаны по текущим нормам.</small>`;
 }
 function consistency() {
   const active = new Set(records.filter(row=>!['settings','recipe'].includes(row.type)).map(row=>row.date));
@@ -453,8 +493,8 @@ function overviewView(goals) {
     <div class="overview-art" aria-hidden="true"></div>
   </section>
   <div class="metrics">
-    ${metric('Питание', sum('food','kcal'), 'ккал', goals.calories)}
-    ${metric('Вода', sum('water','ml'), 'мл', goals.water, 'blue')}
+    ${metric('Питание', sum('food','kcal'), 'ккал', goals.calories, 'green', goals.caloriesMax)}
+    ${metric('Вода', sum('water','ml'), 'мл', goals.water, 'blue', goals.waterMax)}
     ${metric('Движение', sum('activity','steps'), 'шагов', goals.steps, 'peach')}
     ${metric('Сон', sum('sleep','hours'), 'ч', 8, 'purple')}
   </div>
@@ -464,20 +504,20 @@ function overviewView(goals) {
 
 function nutritionView(goals) {
   return `<div class="metrics">
-    ${metric('Энергия', sum('food','kcal'), 'ккал', goals.calories)}
-    ${metric('Белки', sum('food','protein'), 'г', goals.protein, 'blue')}
-    ${metric('Жиры', sum('food','fat'), 'г', goals.fat, 'peach')}
-    ${metric('Углеводы', sum('food','carbs'), 'г', goals.carbs, 'purple')}
+    ${metric('Энергия', sum('food','kcal'), 'ккал', goals.calories, 'green', goals.caloriesMax)}
+    ${metric('Белки', sum('food','protein'), 'г', goals.protein, 'blue', goals.proteinMax)}
+    ${metric('Жиры', sum('food','fat'), 'г', goals.fat, 'peach', goals.fatMax)}
+    ${metric('Углеводы', sum('food','carbs'), 'г', goals.carbs, 'purple', goals.carbsMax)}
   </div>
   <div class="columns">
     ${panel('Приёмы пищи', list('food'), addButton('food','Добавить еду'))}
-    ${panel('Вода в течение дня', `<p class="waterbig">${displayNumber.format(sum('water','ml'))} <small>/ ${displayNumber.format(goals.water)} мл</small></p>
+    ${panel('Вода в течение дня', `<p class="waterbig">${displayNumber.format(sum('water','ml'))} <small>мл</small></p><p class="muted"><small>Норма: ${goalRange(goals.water, goals.waterMax)} мл</small></p>
       <div class="quick">${[150, 250, 500].map(ml => `<button data-water="${ml}">+ ${ml} мл</button>`).join('')}</div>${list('water')}`)}
   </div>
   ${foodLibrary()}`;
 }
 
-function progressView() {
+function progressView(goals) {
   const weights = records.filter(row => row.type === 'weight' && row.date <= date)
     .sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id).slice(-14);
   const peak = Math.max(1, ...weights.map(row => row.payload.kg));
@@ -486,20 +526,25 @@ function progressView() {
         style="height:${Math.max(4, row.payload.kg / peak * 130)}px"></div><small>${esc(row.date.slice(5))}</small></div>`).join('')}</div>`
     : '<p class="empty">Добавь замеры, чтобы увидеть изменения.</p>';
   return panel('Вес и замеры', list('weight'), addButton('weight', 'Добавить замеры'))
-    + panel('Последние 14 измерений', chart) + weeklyCharts() + weekReport();
+    + panel('Последние 14 измерений', chart) + weeklyCharts(goals) + weekReport();
 }
 
 function settingsView(goals) {
-  const fields = [['calories','Энергия, ккал'], ['protein','Белки, г'], ['fat','Жиры, г'],
-    ['carbs','Углеводы, г'], ['water','Вода, мл'], ['steps','Шаги']];
   const backupActions = offline
     ? '<p class="muted">Записи хранятся на этом телефоне. Сохрани копию или перенеси записи из веб-версии.</p>' +
       '<div class="quick"><button id="export" class="soft">Экспортировать данные</button>' +
       '<button id="import" class="soft">Импортировать JSON</button></div><input id="import-file" type="file" hidden>'
     : '<p class="muted">Скачай свои записи в формате JSON.</p><button id="export" class="soft">Экспортировать данные</button>';
   return panel('Дневные цели', `<form id="goals" class="formgrid">
-    ${fields.map(([key, label]) => `<label>${label}<input name="${key}" type="number" min="1"
-          max="100000" required value="${esc(goals[key])}"></label>`).join('')}
+    <p class="hint">Задай свои нормы. Если верхнюю границу оставить пустой, график отметит только достижение минимума.</p>
+    ${dailyLimits.map(([label, , , unit, key]) => `<fieldset class="limit-inputs">
+      <legend>${label}, ${unit}</legend>
+      <label>Минимум<input name="${key}" type="number" min="1" max="100000" step="any"
+        required value="${esc(goals[key])}"></label>
+      <label>Максимум<input name="${key}Max" type="number" min="1" max="100000" step="any"
+        value="${esc(goals[key + 'Max'] ?? '')}" placeholder="Без границы"></label>
+    </fieldset>`).join('')}
+    <label>Шаги<input name="steps" type="number" min="1" max="100000" required value="${esc(goals.steps)}"></label>
     <button class="primary">Сохранить цели</button>
   </form>`) + panel('Копия дневника', backupActions);
 }
@@ -615,7 +660,16 @@ function bindPage() {
   const goals = $('#goals');
   if (goals) goals.onsubmit = event => {
     event.preventDefault();
-    save('settings', Object.fromEntries([...new FormData(goals)].map(([key, value]) => [key, Number(value)])));
+    const values = Object.fromEntries([...new FormData(goals)]
+      .filter(([, value]) => value !== '').map(([key, value]) => [key, Number(value)]));
+    for (const [label, , , , key] of dailyLimits) {
+      if (values[key + 'Max'] < values[key]) {
+        toast(label + ': максимум должен быть не меньше минимума');
+        goals.elements[key + 'Max'].focus();
+        return;
+      }
+    }
+    save('settings', values);
   };
   const exportButton = $('#export');
   if (exportButton) exportButton.onclick = () => {
