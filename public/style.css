@@ -176,7 +176,17 @@ progress::-moz-progress-bar { background: var(--meter); border-radius: 1rem; }
 .trend-day .bar { background: var(--limit-color, #648866); }
 .limit-inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; min-width: 0; }
 .limit-inputs legend { font-weight: 650; }
-@media (max-width: 36rem) { .limit-inputs { grid-column: 1 / -1; } }
+
+.nutrition-preset summary { cursor: pointer; font-weight: 650; }
+.nutrition-preset > .hint { margin-block: .7rem; }
+#nutrition-preset { margin-block: .8rem; }
+#preset-result:not(:empty) { margin-block: .8rem; }
+#preset-result dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; margin: 0; }
+#preset-result dl > div { background: #eef3e8; border-radius: .6rem; padding: .5rem; }
+#preset-result dt { font-size: .82rem; }
+#preset-result dd { margin: 0; font-weight: 700; }
+
+@media (max-width: 36rem) { .limit-inputs, .preset-choice { grid-column: 1 / -1; } }
 .trend b { font-size: .75rem; overflow-wrap: anywhere; }
 
 form { display: grid; gap: .875rem; }
@@ -255,4 +265,4 @@ dialog::backdrop { background: #16281ec0; }
 }
 
 
-#import-file[hidden], #systemAlerts[hidden], #exactAlerts[hidden] { display: none; }
+#apply-preset[hidden], #import-file[hidden], #systemAlerts[hidden], #exactAlerts[hidden] { display: none; }

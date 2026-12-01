@@ -529,13 +529,102 @@ function progressView(goals) {
     + panel('Последние 14 измерений', chart) + weeklyCharts(goals) + weekReport();
 }
 
+
+const presetEnergy = {
+  loss: maintenance => [maintenance - 500, maintenance - 300],
+  maintain: maintenance => [maintenance * .95, maintenance * 1.05],
+  gain: maintenance => [maintenance + 300, maintenance + 500]
+};
+const activityFactors = {light: 1.45, moderate: 1.8, high: 2.1};
+
+// Mifflin–St Jeor (1990), scaled with representative FAO activity factors.
+function calculatePreset({weight, height, age, sex, activity, preset}) {
+  const bmi = weight / (height / 100) ** 2;
+  if (preset === 'loss' && bmi < 25) {
+    throw new Error('В этом калькуляторе пресет похудения доступен при ИМТ от 25.');
+  }
+  const resting = 10 * weight + 6.25 * height - 5 * age + (sex === 'male' ? 5 : -161);
+  const maintenance = resting * activityFactors[activity];
+  const [low, high] = presetEnergy[preset](maintenance);
+  const floor = sex === 'male' ? 1500 : 1200;
+  if (high < floor) throw new Error('Расчёт дал слишком низкую оценку для этого пресета.');
+  const calories = Math.max(floor, Math.round(low));
+  const caloriesMax = Math.round(high);
+  const result = {calories, caloriesMax};
+  for (const [key, share, energyPerGram] of [['protein', .2, 4], ['fat', .3, 9], ['carbs', .5, 4]]) {
+    result[key] = Math.round(calories * share / energyPerGram);
+    result[key + 'Max'] = Math.round(caloriesMax * share / energyPerGram);
+  }
+  return result;
+}
+
+function presetView() {
+  const fields = `<details class="nutrition-preset">
+    <summary>Рассчитать нормы КБЖУ</summary>
+    <p class="hint">Ориентировочная оценка для взрослых 20–78 лет. При беременности, грудном вскармливании или лечебной диете используйте индивидуальные цели.</p>
+    <form id="nutrition-preset" class="formgrid">
+      <label class="preset-choice">Цель<select name="preset" required>
+        <option value="loss">Похудение</option><option value="maintain" selected>Поддержание</option>
+        <option value="gain">Набор массы</option></select></label>
+      <label>Пол для формулы<select name="sex" required>
+        <option value="">Выбрать</option><option value="female">Женский</option>
+        <option value="male">Мужской</option></select></label>
+      <label>Масса тела, кг<input name="weight" type="number" min="25" max="350" step="any" required></label>
+      <label>Рост, см<input name="height" type="number" min="120" max="230" step="any" required></label>
+      <label>Возраст, лет<input name="age" type="number" min="20" max="78" required></label>
+      <label class="preset-choice">Активность<select name="activity" required>
+        <option value="">Выбрать</option><option value="light">Низкая · мало движения</option>
+        <option value="moderate">Умеренная · активный день</option>
+        <option value="high">Высокая · много нагрузки</option></select></label>
+      <button class="soft">Рассчитать</button>
+    </form>
+    <div id="preset-result" aria-live="polite"></div>
+    <button id="apply-preset" type="button" class="soft" hidden>Подставить в дневные цели</button>
+    <p class="hint">Распределение энергии в пресете: 20% белки, 30% жиры, 50% углеводы. Вода и шаги задаются отдельно.</p>
+  </details>`;
+  return panel('Пресеты питания', fields);
+}
+
+function bindPreset(goals) {
+  const form = $('#nutrition-preset');
+  const result = $('#preset-result');
+  const apply = $('#apply-preset');
+  let values;
+  form.oninput = () => {
+    values = undefined;
+    result.textContent = '';
+    apply.hidden = true;
+  };
+  form.onsubmit = event => {
+    event.preventDefault();
+    const data = Object.fromEntries(new FormData(form));
+    try {
+      values = calculatePreset({...data, weight: Number(data.weight), height: Number(data.height), age: Number(data.age)});
+      result.innerHTML = '<dl>' + dailyLimits.slice(0, 4).map(([label, , , unit, key]) =>
+        `<div><dt>${label}</dt><dd>${goalRange(values[key], values[key + 'Max'])} ${unit}</dd></div>`
+      ).join('') + '</dl>';
+      apply.hidden = false;
+    } catch (error) {
+      values = undefined;
+      result.textContent = error.message;
+      apply.hidden = true;
+    }
+  };
+  apply.onclick = () => {
+    if (!values) return;
+    for (const [name, value] of Object.entries(values)) goals.elements[name].value = value;
+    goals.elements.calories.focus();
+    toast('Проверь рассчитанные значения и нажми «Сохранить цели»');
+  };
+}
+
 function settingsView(goals) {
   const backupActions = offline
     ? '<p class="muted">Записи хранятся на этом телефоне. Сохрани копию или перенеси записи из веб-версии.</p>' +
       '<div class="quick"><button id="export" class="soft">Экспортировать данные</button>' +
       '<button id="import" class="soft">Импортировать JSON</button></div><input id="import-file" type="file" hidden>'
     : '<p class="muted">Скачай свои записи в формате JSON.</p><button id="export" class="soft">Экспортировать данные</button>';
-  return panel('Дневные цели', `<form id="goals" class="formgrid">
+  return presetView() + panel('Дневные цели', `<form id="goals" class="formgrid">
     <p class="hint">Задай свои нормы. Если верхнюю границу оставить пустой, график отметит только достижение минимума.</p>
     ${dailyLimits.map(([label, , , unit, key]) => `<fieldset class="limit-inputs">
       <legend>${label}, ${unit}</legend>
@@ -658,6 +747,7 @@ function bindPage() {
     };
   });
   const goals = $('#goals');
+  if (goals) bindPreset(goals);
   if (goals) goals.onsubmit = event => {
     event.preventDefault();
     const values = Object.fromEntries([...new FormData(goals)]

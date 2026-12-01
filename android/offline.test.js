@@ -155,6 +155,45 @@ test('Android diary stores, edits, imports and exports records without an API se
   await page.getByText('Запись сохранена', {exact:true}).waitFor();
   await tab('Прогресс');
   await water.getByRole('img', {name:/450 мл · В норме/}).waitFor();
+
+  await tab('Настройки');
+  await page.getByText('Рассчитать нормы КБЖУ', {exact:true}).click();
+  const calculator = page.locator('#nutrition-preset');
+  await calculator.locator('[name=weight]').fill('90');
+  await calculator.locator('[name=height]').fill('180');
+  await calculator.locator('[name=age]').fill('30');
+  await calculator.locator('[name=sex]').selectOption('male');
+  await calculator.locator('[name=activity]').selectOption('light');
+  for (const [mode, min, max] of [['maintain','2590','2862'],['loss','2226','2426'],['gain','3026','3226']]) {
+    const old = await page.locator('#goals [name=calories]').inputValue();
+    await calculator.locator('[name=preset]').selectOption(mode);
+    await calculator.getByRole('button',{name:'Рассчитать',exact:true}).click();
+    assert.equal(await page.locator('#goals [name=calories]').inputValue(),old);
+    await page.locator('#apply-preset').click();
+    assert.equal(await page.locator('#goals [name=calories]').inputValue(),min);
+    assert.equal(await page.locator('#goals [name=caloriesMax]').inputValue(),max);
+  }
+  assert.equal(await page.locator('#goals [name=water]').inputValue(),'200');
+  assert.equal(await page.locator('#goals [name=waterMax]').inputValue(),'');
+  await page.locator('#goals button').click();
+  await page.getByText('Запись сохранена',{exact:true}).waitFor();
+  await page.locator('#export').click();
+  const settings = await page.evaluate(() => window.exported.records.filter(row => row.type === 'settings').at(-1).payload);
+  assert.equal(settings.calories,3026);
+  assert.equal(settings.protein,151);
+  assert.equal(settings.fat,101);
+  assert.equal(settings.carbs,378);
+  assert.equal(settings.weight,undefined);
+  await page.getByText('Рассчитать нормы КБЖУ', {exact:true}).click();
+  await calculator.locator('[name=weight]').fill('50');
+  await calculator.locator('[name=height]').fill('180');
+  await calculator.locator('[name=age]').fill('30');
+  await calculator.locator('[name=sex]').selectOption('male');
+  await calculator.locator('[name=activity]').selectOption('light');
+  await calculator.locator('[name=preset]').selectOption('loss');
+  await calculator.getByRole('button',{name:'Рассчитать',exact:true}).click();
+  await page.locator('#preset-result').getByText(/доступен при ИМТ от 25/).waitFor();
+  assert.equal(await page.locator('#apply-preset').isVisible(),false);
   assert.deepEqual(requests, []);
 });
 
